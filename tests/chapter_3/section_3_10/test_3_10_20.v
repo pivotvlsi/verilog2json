@@ -1,0 +1,26 @@
+module
+test_3_10_20
+(
+input
+wire
+a
+,
+output
+wire
+b
+)
+;
+assign
+b
+=
+a
+;
+initial
+begin
+$display("b = %b", b)
+;
+#1
+$finish
+;
+end
+endmodule
