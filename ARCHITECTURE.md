@@ -36,7 +36,7 @@ All Perl modules live in [verilog2json_perl/](verilog2json_perl/).
 | Module | Responsibility |
 |---|---|
 | **VerilogParser.pm** | Top-level parser. Reads the file, strips comments and attributes in a sanitization pass, then dispatches each line to the appropriate handler based on keyword matching (`wire`/`reg`, `assign`, `always`, `initial`, `parameter`, module instantiation, etc.). Parses exactly one `module ... endmodule`. |
-| **ModulePort.pm** | Handles all declarations: module ports (from the header port list and standalone `input`/`output`/`inout`), `wire`/`reg`/`logic`/`integer`/`real`/`time` interconnects, `parameter`/`localparam`, and module-header parameter lists (`#(...)`). Contains `convert_to_binary()` for literal evaluation. |
+| **ModulePort.pm** | Handles all declarations: module ports (from the header port list—including multi-line headers—and standalone `input`/`output`/`inout`), `wire`/`reg`/`logic`/`integer`/`real`/`realtime`/`time` interconnects, `parameter`/`localparam`, and module-header parameter lists (`#(...)`). Preserves the signed flag (`चिह्नितम्`: `सत्यम्`) for `signed`, `integer`, `real`, and `realtime` declarations. Contains `convert_to_binary()` for literal evaluation. |
 | **JsonOutput.pm** | Holds the global `%module_json` hash (the AST) and writes it to a JSON file. All other modules write directly into `%JsonOutput::module_json`. |
 | **Diagnostics.pm** | Collects diagnostic messages (type, code, message, line number). Errors are fatal — `report_diagnostic("Error", ...)` prints all diagnostics and calls `die`. |
 
@@ -45,20 +45,20 @@ All Perl modules live in [verilog2json_perl/](verilog2json_perl/).
 | Module | Handles |
 |---|---|
 | **AlwaysBlock.pm** | `always`, `always_comb`, `always @(*)`, `always @(posedge/negedge ...)` blocks. Classifies as combinational (`कालाधीनम्: न`) or sequential (`कालाधीनम्: आम्`). |
-| **AlwaysBlockIf.pm** | `if` branches inside `always` blocks |
-| **AlwaysBlockElseIf.pm** | `else if` branches inside `always` blocks |
-| **AlwaysBlockElseOnly.pm** | `else` (without if) inside `always` blocks |
+| **AlwaysBlockIf.pm** | `if` branches inside `always` blocks; handles `end else` / `end else if` chaining via `$pending_line` handoff |
+| **AlwaysBlockElseIf.pm** | `else if` branches inside `always` blocks (with `SemanticChecker` LHS validation) |
+| **AlwaysBlockElseOnly.pm** | `else` (without if) inside `always` blocks (with `SemanticChecker` LHS validation) |
 | **InitialBlock.pm** | `initial begin...end` blocks |
-| **InitialBlockIf.pm** | `if` branches inside `initial` blocks |
-| **InitialBlockElseIf.pm** | `else if` branches inside `initial` blocks |
+| **InitialBlockIf.pm** | `if` branches inside `initial` blocks; handles `end else` / `end else if` chaining via `$pending_line` handoff |
+| **InitialBlockElseIf.pm** | `else if` branches inside `initial` blocks (with `SemanticChecker` LHS validation) |
 | **InitialBlockElseOnly.pm** | `else` (without if) inside `initial` blocks |
 
 ### Expression and Type Handling
 
 | Module | Responsibility |
 |---|---|
-| **CheckExpr.pm** | Expression parser. Converts infix expressions to postfix (RPN) using the shunting-yard algorithm. Defines operator precedence and associativity tables for all Verilog operators. |
-| **CombCkt.pm** | Handles continuous assignments (`assign` statements), including optional delays. Uses `CheckExpr` for RPN conversion. |
+| **CheckExpr.pm** | Expression parser. Converts infix expressions to postfix (RPN) using the shunting-yard algorithm. Defines operator precedence and associativity tables for all Verilog operators, supports `?` wildcard literals (e.g., `4'b10?1`), and lowers ternary `?:` expressions (`split_ternary`, `emit_ternary_if_else`, `emit_procedural_assignment`) into `if`/`else if`/`else` AST nodes. |
+| **CombCkt.pm** | Handles continuous assignments (`assign` statements), including optional delays. Uses `CheckExpr` for RPN conversion, and lowers `assign` statements containing ternary `?:` into combinational `सदाङ्गम्` (`always`) blocks with `if`/`else if`/`else` branches. |
 | **CheckType.pm** | Handles module/gate instantiations. Recognizes `<type_name> <instance_name> (...)` patterns and parses port connections (named and positional). |
 | **SemanticChecker.pm** | Post-parse validation: checks LHS validity for assignments, validates unpacked array indexing, and enforces blocking vs. non-blocking assignment rules in sequential/combinational contexts. |
 
@@ -76,7 +76,7 @@ The output uses Sanskrit keys throughout. Key mappings:
 
 | Sanskrit Key | English Meaning | Description |
 |---|---|---|
-| `प्रकारः` | type | Entity type (`घटकः`=module, `तारः`=wire, `प्राचलम्`=parameter, `सदाङ्गम्`=always, `आद्यारम्भाङ्गम्`=initial, `प्रतिरूपम्`=instance, `वाक्यम्`=statement, `तन्त्रम्`=system task) |
+| `प्रकारः` | type | Entity type (`घटकः`=module, `तारः`=wire, `प्राचलम्`=parameter, `सदाङ्गम्`=always, `आद्यारम्भाङ्गम्`=initial, `यद्यङ्गम्`=if, `अन्यथायद्यङ्गम्`=else if, `अन्यथाऽङ्गम्`=else, `प्रतिरूपम्`=instance, `वाक्यम्`=statement, `तन्त्रम्`=system task) |
 | `दिशा` | direction | Port direction (`प्रवेशः`=input, `निर्गमः`=output, `प्रवेशनिर्गमः`=inout) |
 | `निश्चितवर्गः` | resolved type | `स्मृतिरहितम्`=wire (memoryless), `स्मृतिसम्पन्नम्`=reg/logic (memory) |
 | `द्वारम्` | port | Whether it is a port (`सत्यम्`=true, `असत्यम्`=false) |
@@ -90,7 +90,7 @@ The output uses Sanskrit keys throughout. Key mappings:
 | `रेखाङ्कः` | line number | Source line number |
 | `सञ्चिकानाम` | filename | Source filename |
 
-Expressions in the JSON are stored in **postfix (RPN)** notation (e.g., `a b & =` for `a & b`).
+Expressions in the JSON are stored in **postfix (RPN)** notation (e.g., `a b & =` for `a & b`). Ternary `?:` expressions (including nested chains) are lowered directly into `यद्यङ्गम्` (`if`), `अन्यथायद्यङ्गम्` (`else if`), and `अन्यथाऽङ्गम्` (`else`) nodes.
 
 ## Test Infrastructure
 
@@ -107,19 +107,24 @@ Expressions in the JSON are stored in **postfix (RPN)** notation (e.g., `a b & =
 
 ### Test Organization
 
+The regression suite contains 249 tests organized by IEEE Verilog LRM chapter plus end-to-end design + testbench pairs:
+
 ```
 tests/
-├── chapter_3/          # Lexical Conventions (IEEE Verilog LRM)
-│   ├── section_3_1/
-│   ├── section_3_5/
-│   ├── section_3_8/
-│   └── section_3_9/
-├── chapter_4/          # Data Types
-├── chapter_5/          # Expressions
-├── chapter_6/          # Assignments
-├── chapter_7/          # Gate/Module Instantiation
-└── chapter_9/          # Behavioral Modeling
-    └── section_9_1/
+├── chapter_3/              # Lexical Conventions (sections 3.1, 3.5, 3.7, 3.8, 3.9, 3.10)
+├── chapter_4/              # Data Types (sections 4.2, 4.3, 4.6–4.12)
+├── chapter_5/              # Expressions (sections 5.1, 5.4–5.7)
+├── chapter_6/              # Assignments (sections 6.1, 6.2)
+├── chapter_7/              # Gate/Module Instantiation (sections 7.1–7.4)
+├── chapter_8/              # Gate-Level Modeling (section 8.1)
+├── chapter_9/              # Behavioral Modeling (sections 9.1, 9.2, 9.3)
+└── chapter_design_and_tb/  # Design + Testbench pairs
+    ├── and_gate_tb/
+    ├── counter_tb/
+    ├── dff_tb/
+    ├── full_adder_tb/
+    ├── mux2to1_tb/
+    └── mux4to1_tb/
 ```
 
 Each test is a `.v` file with a matching `.json` (expected output) or `.diag` (expected error) golden file.
@@ -140,7 +145,7 @@ VerilogParser::parse_verilog()
    │   ├─ wire/reg/logic/...  ──▶ ModulePort::populate_interconnect()
    │   ├─ parameter/localparam ──▶ ModulePort::populate_parameter()
    │   ├─ input/output/inout  ──▶ ModulePort::populate_port_afterwards()
-   │   ├─ assign              ──▶ CombCkt::check_assign() ──▶ CheckExpr (RPN)
+   │   ├─ assign              ──▶ CombCkt::check_assign() ──▶ CheckExpr (RPN / ternary→if-else)
    │   ├─ always              ──▶ AlwaysBlock::always_block() ──▶ If/ElseIf/Else handlers
    │   ├─ initial             ──▶ InitialBlock::initial_block() ──▶ If/ElseIf/Else handlers
    │   └─ <identifier>        ──▶ CheckType::check_type() (instantiation)
