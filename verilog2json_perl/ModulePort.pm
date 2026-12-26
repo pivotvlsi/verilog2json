@@ -311,7 +311,7 @@ sub populate_port_varga {
         }
         my ($bin_val, $val_is_signed, $metadata) = convert_to_binary($initial_value, $target_bitwidth, $line_no);
         $JsonOutput::module_json{$VerilogParser::module_name}{$port_name}{"मूल्यम्"} = $bin_val;
-        $JsonOutput::module_json{$VerilogParser::module_name}{$port_name}{"चिह्नितम्"} = $val_is_signed ? "सत्यम्" : "असत्यम्";
+        $JsonOutput::module_json{$VerilogParser::module_name}{$port_name}{"चिह्नितम्"} = "सत्यम्" if $val_is_signed;
         if (defined $metadata) {
             foreach my $k (keys %$metadata) {
                 $JsonOutput::module_json{$VerilogParser::module_name}{$port_name}{$k} = $metadata->{$k};
@@ -319,7 +319,6 @@ sub populate_port_varga {
         }
     } else {
         $JsonOutput::module_json{$VerilogParser::module_name}{$port_name}{"मूल्यम्"} = "";
-        $JsonOutput::module_json{$VerilogParser::module_name}{$port_name}{"चिह्नितम्"} = "असत्यम्";
     }
     if ($port_desc !~ /^\s*$/) {
         Diagnostics::report_diagnostic("Error", "ERR_UNKNOWN_BAREWORD", "Unknown bareword $port_desc in ModulePort::populate_port_varga", $line_no);
