@@ -25,7 +25,7 @@ our %precedence = (
         '&&' => 2,
         '||' => 1,
         '=' => 0, '+=' =>0, '-=' =>0,
-        '?:' => -1, ':' => -1, '+:' => -1, '-:' => -1,
+        '?' => 0.5, '?:' => 0.5, ':' => 0.5, '+:' => -1, '-:' => -1,
     );
     # Associativity (default left)
     our %assoc = (
@@ -40,7 +40,7 @@ our %precedence = (
         'U&' => 'right',
         'U|' => 'right',
         'U^' => 'right',
-        '?:' => 'right', ':' => 'right', '+:' => 'right', '-:' => 'right',
+        '?' => 'right', '?:' => 'right', ':' => 'right', '+:' => 'right', '-:' => 'right',
         '='  => 'right',
         '+=' => 'right',
         '-=' => 'right'
@@ -65,9 +65,10 @@ sub create_postfix {
     }
 
     $expr =~ s/;//g;
-    my @tokens = $expr =~ /([A-Za-z_]\w*|\d*\'[sS]?[bodhBODH][a-fA-F0-9xXzZ_]+|#\(\d+\)|#\d+|\d+|\*\*|<<<|>>>|===|!==|==|!=|<=|>=|=|<<|>>|\+:|\-:|\?|:|&&|\|\||~&|~\||~\^|\^~|[+\-*\/%<>&|^!~()?:{}\[\],])/g;
+    my @tokens = $expr =~ /([A-Za-z_]\w*|\d*\'[sS]?[bodhBODH][a-fA-F0-9xXzZ_\?]+|#\(\d+\)|#\d+|\d+|\*\*|<<<|>>>|===|!==|==|!=|<=|>=|=|<<|>>|\+:|\-:|\?|:|&&|\|\||~&|~\||~\^|\^~|[+\-*\/%<>&|^!~()?:{}\[\],])/g;
     my $stack_length=-1;
     my $prev_was_operand = 0;
+    my $has_colon = (grep { $_ eq ':' } @tokens) ? 1 : 0;
     foreach $i (@tokens) {
         $i =~ s/[()]//g if $i =~ /^#\(\d+\)$/;
         if ($i =~ /^(?:\*\*|<<<|>>>)$/) {
@@ -125,7 +126,21 @@ sub create_postfix {
                 }
             }
             $prev_was_operand = 1;
-        }  elsif (is_operator($i)) {
+        } elsif ($i eq ':' && do {
+            my $found_q = 0;
+            for (my $k = $stack_length; $k >= 0; $k--) {
+                last if $stack[$k] eq '(' || $stack[$k] eq '[' || $stack[$k] =~ /^\{\d+$/;
+                if ($stack[$k] eq '?') { $found_q = 1; last; }
+            }
+            $found_q;
+        }) {
+            while ($stack_length >= 0 && $stack[$stack_length] ne '?') {
+                push @output, pop @stack;
+                $stack_length -= 1;
+            }
+            $stack[$stack_length] = '?:';
+            $prev_was_operand = 0;
+        }  elsif (is_operator($i) && ($i ne '?' || $has_colon)) {
             if (!$prev_was_operand && $i =~ /^[+\-&|^]$/) {
                 $i = "U$i";
             }
@@ -148,7 +163,7 @@ sub create_postfix {
             $prev_was_operand = 0;
         } else {
             my $tok = $i;
-            if ($tok =~ /^\d*\'[sS]?[bodhBODH][a-fA-F0-9xXzZ_]+$/) {
+            if ($tok =~ /^\d*\'[sS]?[bodhBODH][a-fA-F0-9xXzZ_\?]+$/) {
                 my ($bin_val, $signed_val) = ModulePort::convert_to_binary($tok, undef, $line_no);
                 $tok = $bin_val if defined $bin_val;
             }
@@ -210,6 +225,168 @@ sub parse_system_task_args {
     $curr =~ s/\s+$//;
     push @args, $curr if length($curr) > 0;
     return @args;
+}
+
+sub split_ternary {
+    my ($expr) = @_;
+    return () unless defined $expr;
+    $expr =~ s/^\s+|\s+$//g;
+    $expr =~ s/;\s*$//;
+    $expr =~ s/^\s+|\s+$//g;
+
+    # Strip redundant balanced outer parentheses e.g. (cond ? a : b)
+    while ($expr =~ /^\((.*)\)$/s) {
+        my $inner = $1;
+        my $depth = 0;
+        my $balanced = 1;
+        my $len = length($inner);
+        for (my $k = 0; $k < $len; $k++) {
+            my $ch = substr($inner, $k, 1);
+            if ($ch eq '(') { $depth++; }
+            elsif ($ch eq ')') {
+                $depth--;
+                if ($depth < 0) { $balanced = 0; last; }
+            }
+        }
+        last unless $balanced && $depth == 0;
+        $expr = $inner;
+        $expr =~ s/^\s+|\s+$//g;
+    }
+
+    my $len = length($expr);
+    my $paren = 0;
+    my $bracket = 0;
+    my $brace = 0;
+    my $q_pos = -1;
+    my $q_depth = 0;
+    my $c_pos = -1;
+
+    for (my $idx = 0; $idx < $len; $idx++) {
+        my $ch = substr($expr, $idx, 1);
+        if ($ch eq '"') {
+            $idx++;
+            while ($idx < $len) {
+                my $sc = substr($expr, $idx, 1);
+                if ($sc eq '\\') { $idx += 2; next; }
+                last if $sc eq '"';
+                $idx++;
+            }
+            next;
+        }
+        if (substr($expr, $idx) =~ /^(\d*\'[sS]?[bodhBODH][0-9a-fA-F_xXzZ\?]+)/) {
+            $idx += length($1) - 1;
+            next;
+        }
+        if ($ch eq '(') { $paren++; }
+        elsif ($ch eq ')') { $paren-- if $paren > 0; }
+        elsif ($ch eq '[') { $bracket++; }
+        elsif ($ch eq ']') { $bracket-- if $bracket > 0; }
+        elsif ($ch eq '{') { $brace++; }
+        elsif ($ch eq '}') { $brace-- if $brace > 0; }
+        elsif ($paren == 0 && $bracket == 0 && $brace == 0) {
+            if ($ch eq '?') {
+                $q_pos = $idx if $q_pos == -1;
+                $q_depth++;
+            } elsif ($ch eq ':' && $q_depth > 0) {
+                $q_depth--;
+                if ($q_depth == 0) {
+                    $c_pos = $idx;
+                    last;
+                }
+            }
+        }
+    }
+
+    return () if $q_pos == -1 || $c_pos == -1;
+    my $cond  = substr($expr, 0, $q_pos);
+    my $t_val = substr($expr, $q_pos + 1, $c_pos - $q_pos - 1);
+    my $f_val = substr($expr, $c_pos + 1);
+    for ($cond, $t_val, $f_val) { s/^\s+|\s+$//g; }
+    return ($cond, $t_val, $f_val);
+}
+
+sub emit_ternary_if_else {
+    my ($parent_hash, $lhs, $op, $rhs, $line_no, $else_type, $if_idx_ref) = @_;
+    my ($cond, $t_val, $f_val) = split_ternary($rhs);
+    return 0 unless defined $cond;
+
+    my $idx_ref = $if_idx_ref;
+    if (!defined $idx_ref) {
+        my $local_idx = 0;
+        $idx_ref = \$local_idx;
+    }
+
+    my $emit_branch_body;
+    $emit_branch_body = sub {
+        my ($branch_hash, $expr_rhs) = @_;
+        if (split_ternary($expr_rhs)) {
+            my $nested_idx = 0;
+            emit_ternary_if_else($branch_hash, $lhs, $op, $expr_rhs, $line_no, $else_type, \$nested_idx);
+        } else {
+            my @postfix = create_postfix("$lhs $op $expr_rhs", $line_no);
+            my $stt = $VerilogParser::statement_line . "_वाक्यम्";
+            $VerilogParser::statement_line++;
+            $branch_hash->{$stt} //= {};
+            $branch_hash->{$stt}->{"प्रकारः"} = "वाक्यम्";
+            $branch_hash->{$stt}->{"वाक्यम्"} = join(" ", @postfix);
+            $branch_hash->{$stt}->{"क्रमः"}   = $VerilogParser::statement_order++;
+        }
+    };
+
+    my @cond_postfix = create_postfix($cond, $line_no);
+    my $if_key = "यद्यङ्गम्_" . $$idx_ref;
+    $$idx_ref++;
+    $parent_hash->{$if_key} //= {};
+    my $if_hash = $parent_hash->{$if_key};
+    $if_hash->{"प्रकारः"} = "यद्यङ्गम्";
+    $if_hash->{"शर्तिः"}  = join(" ", @cond_postfix);
+    $if_hash->{"क्रमः"}   = $VerilogParser::statement_order++;
+    $emit_branch_body->($if_hash, $t_val);
+
+    my $cur_false = $f_val;
+    while (1) {
+        my ($nc, $nt, $nf) = split_ternary($cur_false);
+        if (defined $nc) {
+            my @nc_postfix = create_postfix($nc, $line_no);
+            my $elif_key = "अन्यथायद्यङ्गम्_" . $$idx_ref;
+            $$idx_ref++;
+            $if_hash->{$elif_key} //= {};
+            my $elif_hash = $if_hash->{$elif_key};
+            $elif_hash->{"प्रकारः"} = "अन्यथायद्यङ्गम्";
+            $elif_hash->{"शर्तिः"}  = join(" ", @nc_postfix);
+            $elif_hash->{"क्रमः"}   = $VerilogParser::statement_order++;
+            $emit_branch_body->($elif_hash, $nt);
+            $cur_false = $nf;
+        } else {
+            my $else_key = "अन्यथाङ्गम्_" . $$idx_ref;
+            $$idx_ref++;
+            $if_hash->{$else_key} //= {};
+            my $else_hash = $if_hash->{$else_key};
+            $else_hash->{"प्रकारः"} = $else_type;
+            $else_hash->{"क्रमः"}   = $VerilogParser::statement_order++;
+            $emit_branch_body->($else_hash, $cur_false);
+            last;
+        }
+    }
+    return 1;
+}
+
+sub emit_procedural_assignment {
+    my ($json_var, $line1, $lhs, $op, $rhs, $line_no, $else_type, $if_idx_ref, $inc_stmt_line) = @_;
+    $inc_stmt_line = 1 unless defined $inc_stmt_line;
+    if ($rhs !~ /^\s*#/ && split_ternary($rhs)) {
+        emit_ternary_if_else($json_var, $lhs, $op, $rhs, $line_no, $else_type, $if_idx_ref);
+    } else {
+        my @statement_temp = create_postfix($line1, $line_no);
+        my $statement = join(" ", @statement_temp);
+        my $stt = ${VerilogParser::statement_line} . "_वाक्यम्";
+        $json_var->{$stt} //= {};
+        $json_var->{$stt}->{"प्रकारः"} = "वाक्यम्";
+        $json_var->{$stt}->{"वाक्यम्"} = $statement;
+        $json_var->{$stt}->{"क्रमः"} = $VerilogParser::statement_order;
+        $VerilogParser::statement_order++;
+        $VerilogParser::statement_line++ if $inc_stmt_line;
+    }
 }
 
 1;

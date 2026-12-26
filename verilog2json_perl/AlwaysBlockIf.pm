@@ -5,6 +5,7 @@ use warnings;
 use utf8;
 
 our $always_if_count;
+our $pending_line = "";
 sub always_comb_if {
     my ($line1,$line_no) = @_;
     my $expect_end =0;
@@ -99,7 +100,7 @@ sub always_comb_if {
             chomp($line1);
             $line1 =~ s/\s*//g;        
         }        
-        if ($line1 =~ /^\s*end\s*/ ) {
+        if ($line1 =~ s/^\s*end(?=$|else)//) {
             if ($expect_end == 1) {
                 $end_occurred = 1;
             } else {
@@ -128,20 +129,13 @@ sub always_comb_if {
             if ($expect_end == 0) {
                 $end_occurred = 1;
             }
-        } elsif ($line1 =~ /^\s*([^=]+?)\s*(?:<=|=)\s*(.*)$/) { #Check for Statement
+        } elsif ($line1 =~ /^\s*([^=]+?)\s*(<=|=)\s*(.*)$/) { #Check for Statement
             my $lhs = $1;
-            my $rhs = $2;
+            my $op = $2;
+            my $rhs = $3;
             chomp($line1);
             SemanticChecker::validate_assignment($lhs, $line_no);
-            my $statement;
-            my @statement_temp = CheckExpr::create_postfix($line1, $line_no);
-            $statement = join(" ",@statement_temp);
-            my $stt = ${VerilogParser::statement_line}."_वाक्यम्";
-            $json_var->{$stt} //= {};
-            $json_var->{$stt}->{"प्रकारः"} = "वाक्यम्";
-            $json_var->{$stt}->{"वाक्यम्"} = $statement;
-            $json_var->{$stt}->{"क्रमः"} = $VerilogParser::statement_order;
-            $VerilogParser::statement_order = $VerilogParser::statement_order+1;
+            CheckExpr::emit_procedural_assignment($json_var, $line1, $lhs, $op, $rhs, $line_no, "अन्यथाऽङ्गम्", undef, 0);
             $line1 = "";
 
             if ($expect_end == 0) {
@@ -205,8 +199,10 @@ sub always_comb_if {
             $line1 =~ s/\s*//g;        
         }
         if ($line1 =~ /if/) {
+            $pending_line = "";
             $line_no = AlwaysBlockElseIf::always_block_elseif($line1,$line_no);
-            $line1 = "";
+            $line1 = $pending_line;
+            $pending_line = "";
         }  else {
             $line_no = AlwaysBlockElseOnly::always_block_elseonly($line1,$line_no);
             $line1 = "";

@@ -3,6 +3,7 @@ package AlwaysBlockElseIf;
 use strict;
 use warnings;
 use utf8;
+use SemanticChecker;
 
 sub always_block_elseif {
     my ($line1,$line_no) = @_;
@@ -41,8 +42,8 @@ sub always_block_elseif {
         $line1 =~ s/\s*//g;        
     }
     pop @AlwaysBlock::always_block_arr;
-    $AlwaysBlockIf::Always_if_count = pop @AlwaysBlock::always_block_arr;
-    $AlwaysBlockIf::Always_if_count =   $AlwaysBlockIf::always_if_count+1;
+    $AlwaysBlockIf::always_if_count = pop @AlwaysBlock::always_block_arr;
+    $AlwaysBlockIf::always_if_count = $AlwaysBlockIf::always_if_count+1;
     push @AlwaysBlock::always_block_arr,$AlwaysBlockIf::always_if_count;
     push @AlwaysBlock::always_block_arr,"#";
     my $json_var = $JsonOutput::module_json{$VerilogParser::module_name};
@@ -96,9 +97,10 @@ sub always_block_elseif {
             chomp($line1);
             $line1 =~ s/\s*//g;        
         } 
-        if ($line1 =~ /^end$/) {
+        if ($line1 =~ s/^\s*end(?=$|else)//) {
             if ($expect_end == 1) {
-                $end_occurred = 1
+                $end_occurred = 1;
+                $AlwaysBlockIf::pending_line = $line1 if $line1 ne "";
             } else {
                 Diagnostics::report_diagnostic("Error", "ERR_FATAL", "Extra end present", $line_no);
                 $end_occurred =1;
@@ -115,7 +117,7 @@ sub always_block_elseif {
 
 
         } elsif ($line1 =~ /^if/) { #Check for IF loop
-            $line_no = AlwaysBlockIf::always_block_if ($line1, $line_no);
+            $line_no = AlwaysBlockIf::always_comb_if ($line1, $line_no);
             $line1 = "";
             if ($expect_end == 0) {
                 $end_occurred = 1;
@@ -125,20 +127,14 @@ sub always_block_elseif {
             if ($expect_end == 0) {
                 $end_occurred = 1;
             }
-        } elsif ($line1 =~ /([a-zA-Z_]+)=/) { #Check for Statement
-            my $var_name = $1;
+        } elsif ($line1 =~ /^\s*([^=]+?)\s*(<=|=)\s*(.*)$/) { #Check for Statement
+            my $lhs = $1;
+            my $op = $2;
+            my $rhs = $3;
             chomp($line1);
-            my $statement;
-            my @statement_temp = CheckExpr::create_postfix($line1, $line_no);
-            $statement = join(" ",@statement_temp);
-            my $stt = ${VerilogParser::statement_line}."_वाक्यम्";
-            $json_var->{$stt} //= {};
-            $json_var->{$stt}->{"प्रकारः"} = "वाक्यम्";
-            $json_var->{$stt}->{"वाक्यम्"} = $statement;
-            $json_var->{$stt}->{"क्रमः"} = $VerilogParser::statement_order;
-            $VerilogParser::statement_order = $VerilogParser::statement_order+1;
+            SemanticChecker::validate_assignment($lhs, $line_no);
+            CheckExpr::emit_procedural_assignment($json_var, $line1, $lhs, $op, $rhs, $line_no, "अन्यथाऽङ्गम्", undef, 1);
             $line1 = "";
-            $VerilogParser::statement_line = $VerilogParser::statement_line+1;
             if ($expect_end == 0) {
                 $end_occurred = 1;
             }

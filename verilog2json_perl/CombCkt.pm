@@ -43,26 +43,38 @@ sub check_assign {
             
             SemanticChecker::validate_continuous_assignment($lhs, $line_no);
             
-            my $statement;
-            my @statement_temp = CheckExpr::create_postfix($line1, $line_no);
-            $statement = join(" ", @statement_temp);
-            
-            my $block_key = $assign_stt_cnt . "_योजयति";
-            $JsonOutput::module_json{$VerilogParser::module_name}{$block_key} //= {};
-            my $json_var = $JsonOutput::module_json{$VerilogParser::module_name}{$block_key};
-            
-            $json_var->{"प्रकारः"} = "योजयति";
-            $json_var->{"क्रमः"} = $VerilogParser::statement_order;
-            
-            if ($delay_val ne "") {
-                $json_var->{"विलम्बः"} = $delay_val;
+            if ($delay_val eq "" && CheckExpr::split_ternary($rhs)) {
+                my $block_key = "सदाङ्गम्_" . $AlwaysBlock::always_block_count;
+                $AlwaysBlock::always_block_count++;
+                $JsonOutput::module_json{$VerilogParser::module_name}{$block_key} //= {};
+                my $always_hash = $JsonOutput::module_json{$VerilogParser::module_name}{$block_key};
+                $always_hash->{"प्रकारः"} = "सदाङ्गम्";
+                $always_hash->{"संवेदनसूची"} = "*";
+                $always_hash->{"कालाधीनम्"} = "न";
+                $always_hash->{"क्रमः"} = $VerilogParser::statement_order++;
+                my $if_idx = 0;
+                CheckExpr::emit_ternary_if_else($always_hash, $lhs, "=", $rhs, $line_no, "अन्यथाऽङ्गम्", \$if_idx);
+            } else {
+                my $statement;
+                my @statement_temp = CheckExpr::create_postfix($line1, $line_no);
+                $statement = join(" ", @statement_temp);
+                
+                my $block_key = $assign_stt_cnt . "_योजयति";
+                $JsonOutput::module_json{$VerilogParser::module_name}{$block_key} //= {};
+                my $json_var = $JsonOutput::module_json{$VerilogParser::module_name}{$block_key};
+                
+                $json_var->{"प्रकारः"} = "योजयति";
+                $json_var->{"क्रमः"} = $VerilogParser::statement_order;
+                
+                if ($delay_val ne "") {
+                    $json_var->{"विलम्बः"} = $delay_val;
+                }
+                
+                $json_var->{"वाक्यम्"} = $statement;
+                
+                $assign_stt_cnt++;
+                $VerilogParser::statement_order++;
             }
-            
-            $json_var->{"वाक्यम्"} = $statement;
-            
-            $assign_stt_cnt++;
-            $VerilogParser::statement_order++;
-            
         } else {
              Diagnostics::report_diagnostic("Error", "ERR_FATAL", "Malformed assign statement", $line_no);
         }

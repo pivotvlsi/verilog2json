@@ -3,6 +3,7 @@ package InitialBlockElseIf;
 use strict;
 use warnings;
 use utf8;
+use SemanticChecker;
 
 sub initial_block_elseif {
     my ($line1,$line_no) = @_;
@@ -97,9 +98,10 @@ sub initial_block_elseif {
             $line1 =~ s/#\s*(\d+)/#\($1\)/g;
             $line1 =~ s/\s*//g;        
         } 
-        if ($line1 =~ /^end$/) {
+        if ($line1 =~ s/^\s*end(?=$|else)//) {
             if ($expect_end == 1) {
-                $end_occurred = 1
+                $end_occurred = 1;
+                $InitialBlockIf::pending_line = $line1 if $line1 ne "";
             } else {
                 Diagnostics::report_diagnostic("Error", "ERR_FATAL", "Extra end present", $line_no);
                 $end_occurred =1;
@@ -131,17 +133,9 @@ sub initial_block_elseif {
             my $operator = $2;
             my $rhs = $3;
             chomp($line1);
-            my $statement;
-            my @statement_temp = CheckExpr::create_postfix($line1, $line_no);
-            $statement = join(" ",@statement_temp);
-            my $stt = ${VerilogParser::statement_line}."_वाक्यम्";
-            $json_var->{$stt} //= {};
-            $json_var->{$stt}->{"प्रकारः"} = "वाक्यम्";
-            $json_var->{$stt}->{"वाक्यम्"} = $statement;
-            $json_var->{$stt}->{"क्रमः"} = $VerilogParser::statement_order;
-            $VerilogParser::statement_order = $VerilogParser::statement_order+1;
+            SemanticChecker::validate_assignment($lhs, $line_no);
+            CheckExpr::emit_procedural_assignment($json_var, $line1, $lhs, $operator, $rhs, $line_no, "अन्यथाङ्गम्", undef, 1);
             $line1 = "";
-            $VerilogParser::statement_line = $VerilogParser::statement_line+1;
             if ($expect_end == 0) {
                 $end_occurred = 1;
             }

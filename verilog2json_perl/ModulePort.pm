@@ -24,7 +24,7 @@ sub get_ports {
         if ($line_no > $VerilogParser::max_line) {
             Diagnostics::report_diagnostic("Error", "ERR_MAX_LINE", "Max line reached at ModulePort.pm", $line_no);
         }
-        $line1 .= $VerilogParser::verilog_file[$line_no];
+        $line1 .= " " . $VerilogParser::verilog_file[$line_no];
         
     }
     chomp ($line1);
@@ -154,12 +154,12 @@ sub populate_port_afterwards {
         $line1 .= $VerilogParser::verilog_file[$line_no];
         
     }
-    chomp($line1);
+    chomp($line1); $line1 =~ s/\s+$//;
     $line1 =~ s/;//;
     my $port_direction;
     $line1 =~ /([A-Za-z][A-Za-z0-9_]*)$/;
     my $port_name = $1;
-    $line1 =~ s/$port_name//;
+    $line1 =~ s/\b$port_name$//;
     if ($JsonOutput::module_json{$VerilogParser::module_name}{$port_name}{"द्वारम्"} eq "सत्यम्") {
         if ($line1 !~ /^\s*$/) {
             populate_port_direction($port_name, $line1, $line_no);

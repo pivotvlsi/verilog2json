@@ -183,17 +183,8 @@ sub initial_block {
                 
                 SemanticChecker::validate_assignment($lhs, $line_no);
                 
-                my $statement;
-                my @statement_temp = CheckExpr::create_postfix($line1, $line_no);
-                $statement = join(" ",@statement_temp);
-                my $stt = ${VerilogParser::statement_line}."_वाक्यम्";
-                $json_var->{$stt} //= {};
-                $json_var->{$stt}->{"प्रकारः"} = "वाक्यम्";
-                $json_var->{$stt}->{"वाक्यम्"} = $statement;
-                $json_var->{$stt}->{"क्रमः"} = $VerilogParser::statement_order;
-                $VerilogParser::statement_order = $VerilogParser::statement_order+1;
+                CheckExpr::emit_procedural_assignment($json_var, $line1, $lhs, $operator, $rhs, $line_no, "अन्यथाङ्गम्", \$InitialBlockIf::initial_if_count, 1);
                 $line1 = "";
-                $VerilogParser::statement_line = $VerilogParser::statement_line+1;
                 if ($expect_end == 0) {
                     $end_occurred = 1;
                 }
